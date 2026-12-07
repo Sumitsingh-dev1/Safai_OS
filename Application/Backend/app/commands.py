@@ -15,6 +15,7 @@ from .models import (
     EvidenceRecord,
     IncidentRecord,
     OperationalMetricsSummary,
+    TimelineEvent,
     VerificationRecord,
 )
 from .repository import Repository
@@ -506,3 +507,30 @@ class CommandService:
                 details=details or {},
             )
         )
+
+    def get_incident_timeline(
+        self, actor: Actor, incident_id: UUID
+    ) -> list[TimelineEvent]:
+        incident = next(
+            (item for item in self.visible_incidents(actor) if item.id == incident_id),
+            None,
+        )
+        if incident is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="incident not found",
+            )
+        events = [
+            TimelineEvent(
+                id=record.id,
+                incident_id=incident_id,
+                action=record.action,
+                actor_id=record.actor_id,
+                actor_role=record.actor_role,
+                created_at=record.created_at,
+                details=record.details,
+            )
+            for record in self.repository.list_audits()
+            if record.entity_type == "incidents" and record.entity_id == incident_id
+        ]
+        return sorted(events, key=lambda event: event.created_at)

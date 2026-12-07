@@ -117,7 +117,9 @@ async def test_isolation_lifecycle_and_one_reward(client: httpx.AsyncClient) -> 
 
 
 @pytest.mark.anyio
-async def test_self_verification_admin_branch_and_media(client: httpx.AsyncClient) -> None:
+async def test_self_verification_admin_branch_and_media(
+    client: httpx.AsyncClient,
+) -> None:
     incident_id = await create_draft(client, "reporter_driver")
     assert (
         await client.post(
@@ -302,3 +304,36 @@ def test_supabase_metrics_summary_and_list_paginate_past_row_cap() -> None:
         assert len(incidents) == 1250
     finally:
         repo.client.close()
+
+
+@pytest.mark.anyio
+async def test_incident_timeline_authorization_and_chronology(
+    client: httpx.AsyncClient,
+) -> None:
+    incident_id = await create_draft(client)
+    assert (
+        await client.post(f"/incidents/{incident_id}/submit", headers=auth("citizen"))
+    ).status_code == 200
+
+    denied = await client.get(
+        f"/incidents/{incident_id}/timeline", headers=auth("citizen_b")
+    )
+    assert denied.status_code == 404
+
+    response = await client.get(
+        f"/incidents/{incident_id}/timeline", headers=auth("citizen")
+    )
+    assert response.status_code == 200
+    events = response.json()
+    assert len(events) >= 2
+    assert all(event["incident_id"] == str(incident_id) for event in events)
+    actions = [event["action"] for event in events]
+    assert actions[0] == "incident.draft_created"
+    assert "incident.submitted" in actions
+    timestamps = [event["created_at"] for event in events]
+    assert timestamps == sorted(timestamps)
+
+    admin_response = await client.get(
+        f"/incidents/{incident_id}/timeline", headers=auth("admin")
+    )
+    assert admin_response.status_code == 200
