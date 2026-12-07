@@ -314,6 +314,13 @@ async def test_incident_timeline_authorization_and_chronology(
     assert (
         await client.post(f"/incidents/{incident_id}/submit", headers=auth("citizen"))
     ).status_code == 200
+    assert (
+        await client.post(
+            f"/incidents/{incident_id}/assign",
+            headers=auth("admin"),
+            json={"driver_id": str(IDS["driver"])},
+        )
+    ).status_code == 200
 
     denied = await client.get(
         f"/incidents/{incident_id}/timeline", headers=auth("citizen_b")
@@ -330,6 +337,7 @@ async def test_incident_timeline_authorization_and_chronology(
     actions = [event["action"] for event in events]
     assert actions[0] == "incident.draft_created"
     assert "incident.submitted" in actions
+    assert "incident.driver_assigned" in actions
     timestamps = [event["created_at"] for event in events]
     assert timestamps == sorted(timestamps)
 

@@ -520,6 +520,9 @@ class CommandService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="incident not found",
             )
+        assignment_ids = {
+            item.id for item in self.repository.list_assignments(incident_id)
+        }
         events = [
             TimelineEvent(
                 id=record.id,
@@ -531,6 +534,10 @@ class CommandService:
                 details=record.details,
             )
             for record in self.repository.list_audits()
-            if record.entity_type == "incidents" and record.entity_id == incident_id
+            if (record.entity_type == "incidents" and record.entity_id == incident_id)
+            or (
+                record.entity_type == "driver_assignments"
+                and record.entity_id in assignment_ids
+            )
         ]
         return sorted(events, key=lambda event: event.created_at)
