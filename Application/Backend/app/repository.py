@@ -44,6 +44,7 @@ class Repository(Protocol):
     ) -> list[AssignmentRecord]: ...
     def save_evidence(self, evidence: EvidenceRecord) -> None: ...
     def latest_evidence(self, incident_id: UUID) -> EvidenceRecord | None: ...
+    def list_evidence(self, incident_id: UUID | None = None) -> list[EvidenceRecord]: ...
     def save_verification(self, verification: VerificationRecord) -> None: ...
     def add_audit(self, record: AuditRecord) -> None: ...
     def list_audits(self) -> list[AuditRecord]: ...
@@ -132,6 +133,14 @@ class InMemoryRepository:
             item for item in self.evidence.values() if item.incident_id == incident_id
         ]
         return max(candidates, key=lambda item: item.created_at) if candidates else None
+
+    def list_evidence(
+        self, incident_id: UUID | None = None
+    ) -> list[EvidenceRecord]:
+        values = self.evidence.values()
+        if incident_id is not None:
+            values = (item for item in values if item.incident_id == incident_id)
+        return sorted(values, key=lambda item: item.created_at, reverse=True)
 
     def save_verification(self, verification: VerificationRecord) -> None:
         self.verifications.append(verification)
@@ -449,6 +458,25 @@ class SupabaseRepository:
             status=str(row["status"]),
             created_at=datetime.fromisoformat(str(row["created_at"])),
         )
+
+    def list_evidence(
+        self, incident_id: UUID | None = None
+    ) -> list[EvidenceRecord]:
+        params = {"select": "*"}
+        if incident_id:
+            params["incident_id"] = f"eq.{incident_id}"
+        return [
+            EvidenceRecord(
+                id=UUID(str(row["id"])),
+                incident_id=UUID(str(row["incident_id"])),
+                assignment_id=UUID(str(row["assignment_id"])),
+                submitted_by=UUID(str(row["submitted_by"])),
+                statement=row.get("statement"),
+                status=str(row["status"]),
+                created_at=datetime.fromisoformat(str(row["created_at"])),
+            )
+            for row in self._request("GET", "cleanup_evidence", params=params)
+        ]
 
     def save_verification(self, verification: VerificationRecord) -> None:
         self._request(

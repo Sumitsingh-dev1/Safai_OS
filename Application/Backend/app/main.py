@@ -46,6 +46,7 @@ from .models import (
     OperationalMetricsSummary,
     SignedUploadRequest,
     SignedUrlRequest,
+    TimelineEvent,
     VerificationCreate,
 )
 from .repository import (
@@ -279,7 +280,7 @@ def create_app(
 
         return incident
 
-    @app.get("/incidents/{incident_id}/timeline")
+    @app.get("/incidents/{incident_id}/timeline", response_model=list[TimelineEvent])
     async def incident_timeline(
         incident_id: UUID,
         actor: Annotated[Actor, Depends(current_actor)],

@@ -345,3 +345,29 @@ async def test_incident_timeline_authorization_and_chronology(
         f"/incidents/{incident_id}/timeline", headers=auth("admin")
     )
     assert admin_response.status_code == 200
+
+    assert (
+        await client.post(
+            f"/incidents/{incident_id}/assignment/start", headers=auth("driver")
+        )
+    ).status_code == 200
+    assert (
+        await client.post(
+            f"/incidents/{incident_id}/evidence", headers=auth("driver"), json={}
+        )
+    ).status_code == 200
+    assert (
+        await client.post(
+            f"/incidents/{incident_id}/verify",
+            headers=auth("citizen"),
+            json={"decision": "APPROVED"},
+        )
+    ).status_code == 200
+
+    response = await client.get(
+        f"/incidents/{incident_id}/timeline", headers=auth("citizen")
+    )
+    assert response.status_code == 200
+    actions = [event["action"] for event in response.json()]
+    assert "cleanup_evidence.submitted" in actions
+    assert "cleanup_verification.approved" in actions

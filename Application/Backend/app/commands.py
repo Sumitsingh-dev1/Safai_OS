@@ -523,6 +523,9 @@ class CommandService:
         assignment_ids = {
             item.id for item in self.repository.list_assignments(incident_id)
         }
+        evidence_ids = {
+            item.id for item in self.repository.list_evidence(incident_id)
+        }
         events = [
             TimelineEvent(
                 id=record.id,
@@ -538,6 +541,10 @@ class CommandService:
             or (
                 record.entity_type == "driver_assignments"
                 and record.entity_id in assignment_ids
+            )
+            or (
+                record.entity_type in {"cleanup_evidence", "verification_decisions"}
+                and record.entity_id in evidence_ids
             )
         ]
         return sorted(events, key=lambda event: event.created_at)
