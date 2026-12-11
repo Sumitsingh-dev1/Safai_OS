@@ -515,7 +515,8 @@ class SupabaseRepository:
             "POST",
             "audit_logs",
             json={
-                "actor_id": str(record.actor_id),
+                "actor_id": str(record.actor_id) if record.actor_id else None,
+                "actor_role": record.actor_role,
                 "action": record.action,
                 "entity_type": record.entity_type,
                 "entity_id": str(record.entity_id) if record.entity_id else None,
@@ -540,6 +541,9 @@ class SupabaseRepository:
             AuditRecord(
                 id=UUID(str(row["id"])),
                 actor_id=(UUID(str(row["actor_id"])) if row.get("actor_id") else None),
+                actor_role=(
+                    str(row["actor_role"]) if row.get("actor_role") else None  # type: ignore[arg-type]
+                ),
                 action=str(row["action"]),
                 entity_type=str(row["entity_type"]),
                 entity_id=UUID(str(row["entity_id"])) if row.get("entity_id") else None,
