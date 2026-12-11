@@ -500,6 +500,7 @@ class CommandService:
         self.repository.add_audit(
             AuditRecord(
                 actor_id=actor.actor_id,
+                actor_role=actor.primary_role,  # type: ignore[arg-type]
                 action=action,
                 entity_type=entity_type,
                 entity_id=entity_id,
@@ -523,9 +524,8 @@ class CommandService:
         assignment_ids = {
             item.id for item in self.repository.list_assignments(incident_id)
         }
-        evidence_ids = {
-            item.id for item in self.repository.list_evidence(incident_id)
-        }
+        evidence_ids = {item.id for item in self.repository.list_evidence(incident_id)}
+        entity_ids = {incident_id, *assignment_ids, *evidence_ids}
         events = [
             TimelineEvent(
                 id=record.id,
@@ -536,7 +536,7 @@ class CommandService:
                 created_at=record.created_at,
                 details=record.details,
             )
-            for record in self.repository.list_audits()
+            for record in self.repository.list_audits(entity_ids=entity_ids)
             if (record.entity_type == "incidents" and record.entity_id == incident_id)
             or (
                 record.entity_type == "driver_assignments"

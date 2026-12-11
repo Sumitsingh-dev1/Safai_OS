@@ -44,10 +44,12 @@ class Repository(Protocol):
     ) -> list[AssignmentRecord]: ...
     def save_evidence(self, evidence: EvidenceRecord) -> None: ...
     def latest_evidence(self, incident_id: UUID) -> EvidenceRecord | None: ...
-    def list_evidence(self, incident_id: UUID | None = None) -> list[EvidenceRecord]: ...
+    def list_evidence(
+        self, incident_id: UUID | None = None
+    ) -> list[EvidenceRecord]: ...
     def save_verification(self, verification: VerificationRecord) -> None: ...
     def add_audit(self, record: AuditRecord) -> None: ...
-    def list_audits(self) -> list[AuditRecord]: ...
+    def list_audits(self, entity_ids: set[UUID] | None = None) -> list[AuditRecord]: ...
     def credit_reward(self, owner_id: UUID, incident_id: UUID, amount: int) -> bool: ...
     def ledger_for(self, owner_id: UUID) -> list[dict[str, object]]: ...
 
@@ -134,9 +136,7 @@ class InMemoryRepository:
         ]
         return max(candidates, key=lambda item: item.created_at) if candidates else None
 
-    def list_evidence(
-        self, incident_id: UUID | None = None
-    ) -> list[EvidenceRecord]:
+    def list_evidence(self, incident_id: UUID | None = None) -> list[EvidenceRecord]:
         values = self.evidence.values()
         if incident_id is not None:
             values = (item for item in values if item.incident_id == incident_id)
@@ -148,8 +148,11 @@ class InMemoryRepository:
     def add_audit(self, record: AuditRecord) -> None:
         self.audits.append(record)
 
-    def list_audits(self) -> list[AuditRecord]:
-        return list(reversed(self.audits))
+    def list_audits(self, entity_ids: set[UUID] | None = None) -> list[AuditRecord]:
+        records = reversed(self.audits)
+        if entity_ids is not None:
+            records = (item for item in records if item.entity_id in entity_ids)
+        return list(records)
 
     def credit_reward(self, owner_id: UUID, incident_id: UUID, amount: int) -> bool:
         if incident_id in self.rewarded_incidents:
@@ -314,21 +317,26 @@ class SupabaseRepository:
             },
         )
 
-    def _fetch_all_incidents(self, select: str, order: str) -> list[dict[str, object]]:
+    def _fetch_all(
+        self,
+        table: str,
+        select: str,
+        order: str,
+        extra_params: dict[str, str] | None = None,
+    ) -> list[dict[str, object]]:
         rows: list[dict[str, object]] = []
         offset = 0
         page_size = 1000
         while True:
-            page = self._request(
-                "GET",
-                "incidents",
-                params={
-                    "select": select,
-                    "order": order,
-                    "limit": str(page_size),
-                    "offset": str(offset),
-                },
-            )
+            params: dict[str, str] = {
+                "select": select,
+                "order": order,
+                "limit": str(page_size),
+                "offset": str(offset),
+            }
+            if extra_params:
+                params.update(extra_params)
+            page = self._request("GET", table, params=params)
             if not page:
                 break
             rows.extend(page)
@@ -338,11 +346,11 @@ class SupabaseRepository:
     def list_incidents(self) -> list[IncidentRecord]:
         return [
             self._incident(row)
-            for row in self._fetch_all_incidents("*", "created_at.desc,id.asc")
+            for row in self._fetch_all("incidents", "*", "created_at.desc,id.asc")
         ]
 
     def count_incidents_by_status(self) -> dict[str, int]:
-        rows = self._fetch_all_incidents("lifecycle_status", "id.asc")
+        rows = self._fetch_all("incidents", "lifecycle_status", "id.asc")
         return dict(Counter(str(row["lifecycle_status"]) for row in rows))
 
     def save_duplicate_assessment(self, assessment: DuplicateAssessmentRecord) -> None:
@@ -459,12 +467,14 @@ class SupabaseRepository:
             created_at=datetime.fromisoformat(str(row["created_at"])),
         )
 
-    def list_evidence(
-        self, incident_id: UUID | None = None
-    ) -> list[EvidenceRecord]:
-        params = {"select": "*"}
-        if incident_id:
-            params["incident_id"] = f"eq.{incident_id}"
+    def list_evidence(self, incident_id: UUID | None = None) -> list[EvidenceRecord]:
+        extra_params = {"incident_id": f"eq.{incident_id}"} if incident_id else None
+        rows = self._fetch_all(
+            "cleanup_evidence",
+            "*",
+            "created_at.desc,id.asc",
+            extra_params=extra_params,
+        )
         return [
             EvidenceRecord(
                 id=UUID(str(row["id"])),
@@ -475,7 +485,7 @@ class SupabaseRepository:
                 status=str(row["status"]),
                 created_at=datetime.fromisoformat(str(row["created_at"])),
             )
-            for row in self._request("GET", "cleanup_evidence", params=params)
+            for row in rows
         ]
 
     def save_verification(self, verification: VerificationRecord) -> None:
@@ -513,9 +523,18 @@ class SupabaseRepository:
             },
         )
 
-    def list_audits(self) -> list[AuditRecord]:
-        rows = self._request(
-            "GET", "audit_logs", params={"select": "*", "order": "created_at.desc"}
+    def list_audits(self, entity_ids: set[UUID] | None = None) -> list[AuditRecord]:
+        extra_params: dict[str, str] | None = None
+        if entity_ids is not None:
+            if not entity_ids:
+                return []
+            joined = ",".join(sorted(str(item) for item in entity_ids))
+            extra_params = {"entity_id": f"in.({joined})"}
+        rows = self._fetch_all(
+            "audit_logs",
+            "*",
+            "created_at.desc,id.asc",
+            extra_params=extra_params,
         )
         return [
             AuditRecord(
@@ -524,6 +543,11 @@ class SupabaseRepository:
                 action=str(row["action"]),
                 entity_type=str(row["entity_type"]),
                 entity_id=UUID(str(row["entity_id"])) if row.get("entity_id") else None,
+                request_id=(
+                    str(row["request_id"])
+                    if row.get("request_id") is not None
+                    else None
+                ),
                 created_at=datetime.fromisoformat(str(row["created_at"])),
             )
             for row in rows

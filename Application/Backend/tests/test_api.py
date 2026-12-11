@@ -368,6 +368,11 @@ async def test_incident_timeline_authorization_and_chronology(
         f"/incidents/{incident_id}/timeline", headers=auth("citizen")
     )
     assert response.status_code == 200
-    actions = [event["action"] for event in response.json()]
+    events = response.json()
+    actions = [event["action"] for event in events]
     assert "cleanup_evidence.submitted" in actions
     assert "cleanup_verification.approved" in actions
+    roles_by_action = {event["action"]: event["actor_role"] for event in events}
+    assert roles_by_action["incident.draft_created"] == "CITIZEN"
+    assert roles_by_action["incident.driver_assigned"] == "ADMIN"
+    assert roles_by_action["cleanup_evidence.submitted"] == "DRIVER"
